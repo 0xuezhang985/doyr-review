@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>DOYR 首日复盘 - 1分钟K线</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+<script src="doyr_kline_1m.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0e17; color: #e1e4e8; font-family: 'Segoe UI', monospace; }
+
+.header { padding: 14px 24px; display: flex; align-items: center; gap: 20px; border-bottom: 1px solid #1e2433; }
+.header h1 { font-size: 20px; color: #fff; }
+.header .price { font-size: 20px; font-weight: 700; transition: color 0.3s; letter-spacing: 0.5px; }
+.header .info { font-size: 13px; color: #8a8f98; }
+
+.controls { padding: 10px 24px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid #1e2433; background: #0d1119; }
+.controls button { background: #1a2332; border: 1px solid #2d3748; color: #e1e4e8; padding: 6px 18px; border-radius: 4px; cursor: pointer; font-size: 13px; transition: all 0.2s; }
+.controls button:hover { background: #243044; border-color: #4a5568; }
+.controls button.active { background: #00c087; color: #000; border-color: #00c087; }
+.speed-group { display: flex; gap: 4px; }
+.speed-btn { padding: 4px 10px !important; font-size: 12px !important; }
+.speed-btn.active { background: #4a9eff !important; border-color: #4a9eff !important; }
+.progress-wrap { flex: 1; display: flex; align-items: center; gap: 10px; }
+.progress-bar { flex: 1; height: 4px; background: #1e2433; border-radius: 2px; cursor: pointer; position: relative; }
+.progress-fill { height: 100%; background: #4a9eff; border-radius: 2px; transition: width 0.05s; }
+.progress-text { font-size: 12px; color: #8a8f98; min-width: 80px; }
+.day-label { font-size: 14px; color: #4a9eff; font-weight: 600; min-width: 160px; }
+
+.summary { display: flex; gap: 28px; padding: 12px 24px; border-bottom: 1px solid #1e2433; flex-wrap: wrap; }
+.summary-item { display: flex; flex-direction: column; }
+.summary-item .label { font-size: 11px; color: #8a8f98; margin-bottom: 2px; }
+.summary-item .value { font-size: 16px; font-weight: 600; transition: all 0.3s; }
+.profit { color: #00c087; }
+.loss { color: #ef5350; }
+.peak-profit { color: #ffd700; }
+
+/* Pnl mega display */
+.pnl-mega { position: fixed; bottom: 0; left: 0; right: 0; height: 80px; display: flex; align-items: center; justify-content: center; gap: 40px; z-index: 50; background: linear-gradient(180deg, transparent, rgba(10,14,23,0.95)); pointer-events: none; }
+.pnl-mega .mega-value { font-size: 48px; font-weight: 900; letter-spacing: 2px; transition: all 0.15s; }
+.pnl-mega .mega-label { font-size: 13px; color: #8a8f98; }
+.pnl-mega .mega-item { display: flex; flex-direction: column; align-items: center; }
+.mega-profit { color: #00ff88; text-shadow: 0 0 30px rgba(0,255,136,0.6), 0 0 60px rgba(0,255,136,0.3); }
+.mega-loss { color: #ff4444; text-shadow: 0 0 20px rgba(255,68,68,0.5); }
+.mega-peak { color: #ffd700; text-shadow: 0 0 30px rgba(255,215,0,0.6), 0 0 60px rgba(255,215,0,0.3); }
+.pnl-pump { animation: pumpGlow 0.3s ease-out; }
+@keyframes pumpGlow {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.15); filter: brightness(1.5); }
+  100% { transform: scale(1); }
+}
+.pnl-explode { animation: explodeGlow 0.5s ease-out; }
+@keyframes explodeGlow {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.3); filter: brightness(2); text-shadow: 0 0 60px rgba(0,255,136,0.9), 0 0 120px rgba(0,255,136,0.5); }
+  100% { transform: scale(1); }
+}
+
+.chart-container { width: 100%; height: 420px; position: relative; }
+.pnl-container { width: 100%; height: 300px; position: relative; border-top: 1px solid #1e2433; }
+.section-label { position: absolute; top: 8px; left: 16px; font-size: 12px; color: #8a8f98; z-index: 10; }
+
+.trades-panel { border-top: 1px solid #1e2433; padding: 12px 24px 100px; max-height: 450px; overflow-y: auto; }
+.trades-panel h2 { font-size: 15px; margin-bottom: 10px; color: #c9d1d9; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { text-align: left; padding: 6px 10px; color: #8a8f98; border-bottom: 1px solid #1e2433; font-weight: 500; }
+td { padding: 5px 10px; border-bottom: 1px solid #161b26; }
+.buy { color: #00c087; }
+.sell { color: #ef5350; }
+tr.new-row { animation: flashRow 0.6s ease-out; }
+@keyframes flashRow { 0% { background: rgba(74,158,255,0.3); } 100% { background: transparent; } }
+
+.trade-alert { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: 24px; font-weight: 800; padding: 10px 28px; border-radius: 8px; z-index: 100; pointer-events: none; animation: alertPop 1s ease-out forwards; opacity: 0; }
+.trade-alert.buy-alert { color: #00c087; background: rgba(0,192,135,0.15); border: 2px solid rgba(0,192,135,0.4); }
+.trade-alert.sell-alert { color: #ef5350; background: rgba(239,83,80,0.15); border: 2px solid rgba(239,83,80,0.4); }
+@keyframes alertPop { 0%{opacity:0;transform:translate(-50%,-50%) scale(0.5)} 15%{opacity:1;transform:translate(-50%,-50%) scale(1.05)} 30%{transform:translate(-50%,-50%) scale(1)} 70%{opacity:1} 100%{opacity:0;transform:translate(-50%,-60%)} }
+
+.peak-banner { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); font-size: 32px; font-weight: 900; color: #ffd700; text-shadow: 0 0 20px rgba(255,215,0,0.5); z-index: 100; pointer-events: none; animation: peakFlash 2s ease-out forwards; opacity: 0; }
+@keyframes peakFlash { 0%{opacity:0;transform:translateX(-50%) scale(0.5)} 10%{opacity:1;transform:translateX(-50%) scale(1.1)} 20%{transform:translateX(-50%) scale(1)} 80%{opacity:1} 100%{opacity:0} }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>DOYR 首日复盘</h1>
+  <span class="price" id="currentPrice">--</span>
+  <span class="info">BSC | 1分钟K线</span>
+  <span class="day-label" id="dayLabel">2025-12-06</span>
+</div>
+
+<div class="controls">
+  <button id="playBtn" class="active">&#9654; 播放</button>
+  <button id="pauseBtn">&#10074;&#10074; 暂停</button>
+  <button id="resetBtn">&#8634; 重放</button>
+  <div class="speed-group">
+    <button class="speed-btn" data-speed="200">1x</button>
+    <button class="speed-btn active" data-speed="80">3x</button>
+    <button class="speed-btn" data-speed="30">8x</button>
+    <button class="speed-btn" data-speed="10">Max</button>
+  </div>
+  <div class="progress-wrap">
+    <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
+    <span class="progress-text" id="progressText">0 / 695</span>
+  </div>
+</div>
+
+<div class="summary">
+  <div class="summary-item"><span class="label">总买入</span><span class="value" id="sTotalBuy">$0</span></div>
+  <div class="summary-item"><span class="label">总卖出</span><span class="value" id="sTotalSell">$0</span></div>
+  <div class="summary-item"><span class="label">已实现盈亏</span><span class="value" id="sRealized">$0</span></div>
+  <div class="summary-item"><span class="label">未实现盈亏</span><span class="value" id="sUnrealized">$0</span></div>
+  <div class="summary-item"><span class="label">总盈亏</span><span class="value" id="sTotalPnl">$0</span></div>
+  <div class="summary-item"><span class="label">持仓数量</span><span class="value" id="sHolding">0</span></div>
+  <div class="summary-item"><span class="label">持仓价值</span><span class="value" id="sHoldingValue">$0</span></div>
+  <div class="summary-item"><span class="label">历史最高盈亏</span><span class="value peak-profit" id="sPeakPnl">$0</span></div>
+</div>
+
+<div class="chart-container" id="klineChart">
+  <span class="section-label">DOYR 1分钟K线 - 2025-12-06 首日回放</span>
+</div>
+<div class="pnl-container" id="pnlChart">
+  <span class="section-label">累计盈亏 (USD)</span>
+</div>
+
+<div class="pnl-mega">
+  <div class="mega-item">
+    <span class="mega-label">TOTAL P&L</span>
+    <span class="mega-value" id="megaPnl">$0</span>
+  </div>
+  <div class="mega-item">
+    <span class="mega-label">PEAK</span>
+    <span class="mega-value" id="megaPeak" style="font-size:32px">$0</span>
+  </div>
+</div>
+
+<div class="trades-panel" id="tradesPanel">
+  <h2>交易记录 (实时)</h2>
+  <table>
+    <thead><tr><th>时间</th><th>类型</th><th>数量</th><th>价格</th><th>金额</th><th>持仓</th><th>累计盈亏</th></tr></thead>
+    <tbody id="tradesTbody"></tbody>
+  </table>
+</div>
+
+<script>
+// klineData loaded from doyr_kline_1m.js (Unix seconds timestamps)
+
+// Trades on Dec 6 only (all within this day)
+const trades = [
+  { ts: 1765027648, type: 'buy',  amount: 28551605.395, price: 0.0000154, usd: 438.47 },
+  { ts: 1765027771, type: 'sell', amount: 8551605.538,  price: 0.0000657, usd: 562.18 },
+  { ts: 1765027820, type: 'sell', amount: 6399999.954,  price: 0.0000698, usd: 446.48 },
+  { ts: 1765028014, type: 'sell', amount: 1631999.988,  price: 0.000148,  usd: 241.46 },
+  { ts: 1765028050, type: 'sell', amount: 1675519.988,  price: 0.000133,  usd: 222.35 },
+  { ts: 1765028087, type: 'sell', amount: 1852646.387,  price: 0.000132,  usd: 244.42 },
+  { ts: 1765028104, type: 'sell', amount: 1687966.708,  price: 0.000121,  usd: 203.84 },
+  { ts: 1765028110, type: 'sell', amount: 1417892.035,  price: 0.000114,  usd: 162.08 },
+  { ts: 1765028188, type: 'buy',  amount: 1686497.558,  price: 0.000156,  usd: 263.50 },
+  { ts: 1765028380, type: 'buy',  amount: 1498742.472,  price: 0.000176,  usd: 263.64 },
+  { ts: 1765029036, type: 'sell', amount: 766729.334,   price: 0.000376,  usd: 288.37 },
+];
+
+// ==================== CHARTS ====================
+const kChart = LightweightCharts.createChart(document.getElementById('klineChart'), {
+  width: document.getElementById('klineChart').clientWidth,
+  height: 420,
+  layout: { background: { color: '#0a0e17' }, textColor: '#8a8f98' },
+  grid: { vertLines: { color: '#1e2433' }, horzLines: { color: '#1e2433' } },
+  crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+  timeScale: { borderColor: '#1e2433', timeVisible: true, secondsVisible: false },
+  rightPriceScale: { borderColor: '#1e2433' },
+});
+const candleSeries = kChart.addCandlestickSeries({
+  upColor: '#00c087', downColor: '#ef5350',
+  borderUpColor: '#00c087', borderDownColor: '#ef5350',
+  wickUpColor: '#00c087', wickDownColor: '#ef5350',
+});
+
+const pChart = LightweightCharts.createChart(document.getElementById('pnlChart'), {
+  width: document.getElementById('pnlChart').clientWidth,
+  height: 300,
+  layout: { background: { color: '#0a0e17' }, textColor: '#8a8f98' },
+  grid: { vertLines: { color: '#1e2433' }, horzLines: { color: '#1e2433' } },
+  crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+  timeScale: { borderColor: '#1e2433', timeVisible: true, secondsVisible: false },
+  rightPriceScale: { borderColor: '#1e2433' },
+});
+const pnlSeries = pChart.addBaselineSeries({
+  baseValue: { type: 'price', price: 0 },
+  topLineColor: '#00c087', topFillColor1: 'rgba(0,192,135,0.28)', topFillColor2: 'rgba(0,192,135,0.05)',
+  bottomLineColor: '#ef5350', bottomFillColor1: 'rgba(239,83,80,0.05)', bottomFillColor2: 'rgba(239,83,80,0.28)',
+  lineWidth: 2,
+});
+
+// Sync
+kChart.timeScale().subscribeVisibleTimeRangeChange(() => { const r = kChart.timeScale().getVisibleRange(); if(r) pChart.timeScale().setVisibleRange(r); });
+pChart.timeScale().subscribeVisibleTimeRangeChange(() => { const r = pChart.timeScale().getVisibleRange(); if(r) kChart.timeScale().setVisibleRange(r); });
+
+// ==================== STATE ====================
+let currentIdx = 0, speed = 80, playing = false, timerId = null;
+let holding = 0, costBasis = 0, realizedPnl = 0, totalBuyUsd = 0, totalSellUsd = 0;
+let tradePtr = 0, peakPnl = 0;
+
+const $ = id => document.getElementById(id);
+
+function fmtUsd(v) {
+  const abs = Math.abs(v);
+  const s = abs >= 1000 ? abs.toLocaleString('en',{maximumFractionDigits:0}) : abs.toLocaleString('en',{maximumFractionDigits:2});
+  return (v < 0 ? '-$' : v > 0 ? '+$' : '$') + s;
+}
+function fmtPrice(p) {
+  if (p === 0) return '$0';
+  // Always decimal, show enough digits to be meaningful
+  if (p < 0.0000001) return '$' + p.toFixed(10);
+  if (p < 0.000001) return '$' + p.toFixed(9);
+  if (p < 0.00001) return '$' + p.toFixed(8);
+  if (p < 0.0001) return '$' + p.toFixed(7);
+  if (p < 0.001) return '$' + p.toFixed(6);
+  if (p < 0.01) return '$' + p.toFixed(5);
+  if (p < 1) return '$' + p.toFixed(4);
+  return '$' + p.toFixed(2);
+}
+function tsToTime(ts) {
+  const d = new Date(ts * 1000);
+  return `${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}:${String(d.getUTCSeconds()).padStart(2,'0')}`;
+}
+
+function showAlert(t) {
+  const el = document.createElement('div');
+  el.className = `trade-alert ${t.type}-alert`;
+  el.textContent = `${t.type==='buy'?'BUY':'SELL'} ${fmtPrice(t.price)} | $${Math.round(t.usd).toLocaleString()}`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1100);
+}
+
+function showPeakBanner(pnl) {
+  const el = document.createElement('div');
+  el.className = 'peak-banner';
+  el.textContent = `NEW PEAK: ${fmtUsd(pnl)}`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2200);
+}
+
+function addTradeRow(t, closePrice) {
+  const unrealized = holding * closePrice - costBasis;
+  const totalPnl = realizedPnl + unrealized;
+  const tr = document.createElement('tr');
+  tr.className = 'new-row';
+  tr.innerHTML = `
+    <td>${tsToTime(t.ts)}</td>
+    <td class="${t.type}">${t.type==='buy'?'BUY':'SELL'}</td>
+    <td>${Math.round(t.amount).toLocaleString()}</td>
+    <td>${fmtPrice(t.price)}</td>
+    <td>$${t.usd.toLocaleString('en',{maximumFractionDigits:2})}</td>
+    <td>${Math.round(holding).toLocaleString()}</td>
+    <td class="${totalPnl>=0?'profit':'loss'}">${fmtUsd(totalPnl)}</td>
+  `;
+  $('tradesTbody').insertBefore(tr, $('tradesTbody').firstChild);
+}
+
+function processTrades(candleEnd, closePrice) {
+  while (tradePtr < trades.length && trades[tradePtr].ts < candleEnd) {
+    const t = trades[tradePtr];
+    if (t.type === 'buy') { holding += t.amount; costBasis += t.usd; totalBuyUsd += t.usd; }
+    else {
+      const avg = holding > 0 ? costBasis / holding : 0;
+      const cost = avg * t.amount;
+      realizedPnl += (t.usd - cost);
+      costBasis -= cost;
+      holding -= t.amount;
+      totalSellUsd += t.usd;
+    }
+    showAlert(t);
+    addTradeRow(t, closePrice);
+    tradePtr++;
+  }
+}
+
+let prevTotalPnl = 0;
+function updateSummary(closePrice) {
+  const unrealized = holding * closePrice - costBasis;
+  const totalPnl = realizedPnl + unrealized;
+  const holdingValue = holding * closePrice;
+
+  // Peak tracking with effects
+  const megaPnlEl = $('megaPnl');
+  const megaPeakEl = $('megaPeak');
+
+  if (totalPnl > peakPnl && holding > 0) {
+    const oldPeak = peakPnl;
+    peakPnl = totalPnl;
+    if (peakPnl > 1000 && peakPnl > oldPeak * 1.3) showPeakBanner(peakPnl);
+    // Explode on new peak
+    megaPnlEl.classList.remove('pnl-explode');
+    void megaPnlEl.offsetWidth;
+    megaPnlEl.classList.add('pnl-explode');
+  }
+  // Pump animation when PnL jumps significantly
+  if (totalPnl > prevTotalPnl * 1.05 && totalPnl > 500) {
+    megaPnlEl.classList.remove('pnl-pump');
+    void megaPnlEl.offsetWidth;
+    megaPnlEl.classList.add('pnl-pump');
+  }
+  prevTotalPnl = totalPnl;
+
+  $('sTotalBuy').textContent = '$' + Math.round(totalBuyUsd).toLocaleString();
+  $('sTotalSell').textContent = '$' + Math.round(totalSellUsd).toLocaleString();
+  $('sRealized').textContent = fmtUsd(realizedPnl);
+  $('sRealized').className = 'value ' + (realizedPnl >= 0 ? 'profit' : 'loss');
+  $('sUnrealized').textContent = fmtUsd(unrealized);
+  $('sUnrealized').className = 'value ' + (unrealized >= 0 ? 'profit' : 'loss');
+  $('sTotalPnl').textContent = fmtUsd(totalPnl);
+  $('sTotalPnl').className = 'value ' + (totalPnl >= 0 ? 'profit' : 'loss');
+  $('sHolding').textContent = Math.round(holding).toLocaleString();
+  $('sHoldingValue').textContent = '$' + Math.round(holdingValue).toLocaleString();
+  $('sHoldingValue').className = 'value ' + (holdingValue > costBasis ? 'profit' : 'loss');
+  $('sPeakPnl').textContent = fmtUsd(peakPnl);
+
+  // Mega display
+  megaPnlEl.textContent = fmtUsd(totalPnl);
+  megaPnlEl.className = 'mega-value ' + (totalPnl >= 0 ? 'mega-profit' : 'mega-loss');
+  // Dynamic font size based on PnL magnitude
+  const magnitude = Math.abs(totalPnl);
+  if (magnitude > 100000) megaPnlEl.style.fontSize = '56px';
+  else if (magnitude > 50000) megaPnlEl.style.fontSize = '52px';
+  else if (magnitude > 10000) megaPnlEl.style.fontSize = '48px';
+  else megaPnlEl.style.fontSize = '40px';
+
+  megaPeakEl.textContent = fmtUsd(peakPnl);
+  megaPeakEl.className = 'mega-value mega-peak';
+
+  $('currentPrice').textContent = fmtPrice(closePrice);
+  const prevClose = currentIdx > 1 ? klineData[currentIdx-2].close : closePrice;
+  $('currentPrice').style.color = closePrice >= prevClose ? '#00c087' : '#ef5350';
+}
+
+function stepForward() {
+  if (currentIdx >= klineData.length) { pause(); $('dayLabel').textContent = 'Replay Complete'; return; }
+
+  const k = klineData[currentIdx];
+  const candleEnd = k.time + 60;
+
+  processTrades(candleEnd, k.close);
+  candleSeries.update(k);
+
+  const unrealized = holding * k.close - costBasis;
+  const totalPnl = realizedPnl + unrealized;
+  pnlSeries.update({ time: k.time, value: Math.round(totalPnl * 100) / 100 });
+
+  // Markers
+  const markers = [];
+  for (let i = 0; i < tradePtr; i++) {
+    const t = trades[i];
+    markers.push({
+      time: t.ts - (t.ts % 60), // snap to minute
+      position: t.type==='buy' ? 'belowBar' : 'aboveBar',
+      color: t.type==='buy' ? '#00c087' : '#ef5350',
+      shape: t.type==='buy' ? 'arrowUp' : 'arrowDown',
+      text: t.type==='buy' ? 'B' : 'S',
+    });
+  }
+  candleSeries.setMarkers(markers);
+
+  updateSummary(k.close);
+
+  // Always fit all candles in view
+  kChart.timeScale().fitContent();
+  pChart.timeScale().fitContent();
+
+  const timeStr = tsToTime(k.time);
+  $('dayLabel').textContent = `2025-12-06 ${timeStr} UTC`;
+  $('progressFill').style.width = ((currentIdx+1) / klineData.length * 100) + '%';
+  $('progressText').textContent = `${currentIdx+1} / ${klineData.length}`;
+
+  currentIdx++;
+}
+
+function play() {
+  if (playing) return;
+  playing = true;
+  $('playBtn').classList.add('active');
+  $('pauseBtn').classList.remove('active');
+  timerId = setInterval(stepForward, speed);
+}
+function pause() {
+  playing = false;
+  clearInterval(timerId);
+  $('pauseBtn').classList.add('active');
+  $('playBtn').classList.remove('active');
+}
+function reset() {
+  pause();
+  currentIdx = 0; tradePtr = 0;
+  holding = 0; costBasis = 0; realizedPnl = 0; totalBuyUsd = 0; totalSellUsd = 0; peakPnl = 0;
+  candleSeries.setData([]); candleSeries.setMarkers([]);
+  pnlSeries.setData([]);
+  $('tradesTbody').innerHTML = '';
+  $('dayLabel').textContent = '2025-12-06';
+  $('currentPrice').textContent = '--';
+  $('progressFill').style.width = '0%';
+  $('progressText').textContent = `0 / ${klineData.length}`;
+  $('sPeakPnl').textContent = '$0';
+  updateSummary(0);
+  setTimeout(play, 300);
+}
+
+// Controls
+$('playBtn').addEventListener('click', play);
+$('pauseBtn').addEventListener('click', pause);
+$('resetBtn').addEventListener('click', reset);
+document.querySelectorAll('.speed-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    speed = parseInt(btn.dataset.speed);
+    if (playing) { clearInterval(timerId); timerId = setInterval(stepForward, speed); }
+  });
+});
+
+$('progressBar').addEventListener('click', (e) => {
+  const rect = $('progressBar').getBoundingClientRect();
+  const targetIdx = Math.floor((e.clientX - rect.left) / rect.width * klineData.length);
+  const wasPlaying = playing;
+  pause();
+  currentIdx = 0; tradePtr = 0;
+  holding = 0; costBasis = 0; realizedPnl = 0; totalBuyUsd = 0; totalSellUsd = 0; peakPnl = 0;
+  candleSeries.setData([]); candleSeries.setMarkers([]);
+  pnlSeries.setData([]);
+  $('tradesTbody').innerHTML = '';
+  for (let i = 0; i < targetIdx && i < klineData.length; i++) {
+    const k = klineData[i];
+    while (tradePtr < trades.length && trades[tradePtr].ts < k.time + 60) {
+      const t = trades[tradePtr];
+      if (t.type==='buy') { holding+=t.amount; costBasis+=t.usd; totalBuyUsd+=t.usd; }
+      else { const avg=holding>0?costBasis/holding:0; const cost=avg*t.amount; realizedPnl+=(t.usd-cost); costBasis-=cost; holding-=t.amount; totalSellUsd+=t.usd; }
+      addTradeRow(t, k.close);
+      tradePtr++;
+    }
+    candleSeries.update(k);
+    const u = holding * k.close - costBasis;
+    const tp = realizedPnl + u;
+    if (tp > peakPnl && holding > 0) peakPnl = tp;
+    pnlSeries.update({ time: k.time, value: Math.round(tp*100)/100 });
+    currentIdx = i + 1;
+  }
+  const mkrs = [];
+  for (let i=0;i<tradePtr;i++) { const t=trades[i]; mkrs.push({time:t.ts-(t.ts%60),position:t.type==='buy'?'belowBar':'aboveBar',color:t.type==='buy'?'#00c087':'#ef5350',shape:t.type==='buy'?'arrowUp':'arrowDown',text:t.type==='buy'?'B':'S'}); }
+  candleSeries.setMarkers(mkrs);
+  if (currentIdx > 0) updateSummary(klineData[currentIdx-1].close);
+  $('dayLabel').textContent = currentIdx > 0 ? `2025-12-06 ${tsToTime(klineData[currentIdx-1].time)} UTC` : '2025-12-06';
+  $('progressFill').style.width = (currentIdx/klineData.length*100)+'%';
+  $('progressText').textContent = `${currentIdx} / ${klineData.length}`;
+  if (wasPlaying) play();
+});
+
+window.addEventListener('resize', () => {
+  kChart.applyOptions({ width: document.getElementById('klineChart').clientWidth });
+  pChart.applyOptions({ width: document.getElementById('pnlChart').clientWidth });
+});
+
+setTimeout(play, 500);
+</script>
+</body>
+</html>
